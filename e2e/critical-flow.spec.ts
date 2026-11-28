@@ -42,7 +42,10 @@ test("new user can sign up, onboard, and build a library", async ({ page }) => {
   await page.getByRole("button", { name: "Generate my taste profile" }).click();
 
   // --- Home ---
-  await expect(page).toHaveURL(/\/home/);
+  // Generating the taste profile then rendering a personalised Home is the
+  // heaviest navigation in the app; under a parallel test run it can outlast
+  // the 5s default even though it takes about a second on its own.
+  await expect(page).toHaveURL(/\/home/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Recommended for you" })).toBeVisible();
 
   // --- Content detail ---

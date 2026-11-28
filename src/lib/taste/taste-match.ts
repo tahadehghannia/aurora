@@ -62,7 +62,33 @@ function combinedSimilarity(a: TasteSignal, b: TasteSignal): number {
  * not by follower counts. Only returns people whose accounts actually have
  * a computable taste signal; no similarity is invented for silent accounts.
  */
+/**
+ * Taste matching builds a full taste signal for up to 50 other members, which
+ * is hundreds of queries. It now backs sections on Home and every detail page,
+ * so results are kept per user for a few minutes and concurrent requests
+ * share one computation. Similarity between people doesn't meaningfully
+ * change minute to minute; without this, a handful of simultaneous page views
+ * saturated the database pool and stalled unrelated renders.
+ */
+const MATCH_TTL_MS = 5 * 60 * 1000;
+const MATCH_POOL = 12;
+const matchCache = new Map<string, { at: number; value: Promise<TasteMatch[]> }>();
+
 export async function getTasteMatches(userId: string, limit = 8): Promise<TasteMatch[]> {
+  const hit = matchCache.get(userId);
+  if (hit && Date.now() - hit.at < MATCH_TTL_MS && limit <= MATCH_POOL) {
+    return (await hit.value).slice(0, limit);
+  }
+  if (limit > MATCH_POOL) return computeTasteMatches(userId, limit);
+
+  const value = computeTasteMatches(userId, MATCH_POOL);
+  matchCache.set(userId, { at: Date.now(), value });
+  // A failed computation must not be served from the cache.
+  value.catch(() => matchCache.delete(userId));
+  return (await value).slice(0, limit);
+}
+
+async function computeTasteMatches(userId: string, limit: number): Promise<TasteMatch[]> {
   const [mySignal, others] = await Promise.all([
     buildTasteSignal(userId),
     prisma.user.findMany({

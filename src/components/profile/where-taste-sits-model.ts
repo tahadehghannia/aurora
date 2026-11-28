@@ -78,3 +78,47 @@ export function spokenPosition(spectrum: TasteSpectrum): string {
       : `${lean.strength} ${lean.label}.`;
   return `${spectrum.leftLabel} to ${spectrum.rightLabel}. ${reading} ${spectrum.evidence}`;
 }
+
+/**
+ * Axes ordered by how strongly the user leans, strongest first: a reading
+ * order, not a new score. Distance from the centre is the position the model
+ * already produced, read from the middle.
+ */
+export function byStrength<T extends Pick<TasteSpectrum, "position">>(spectrums: T[]): T[] {
+  return [...spectrums].sort((a, b) => Math.abs(b.position - 50) - Math.abs(a.position - 50));
+}
+
+/**
+ * One plain sentence per pole: what that side of taste is like to live on.
+ * Keyed by the axis and the pole's own label, so it can only ever describe a
+ * reading the model produced.
+ */
+const POLE_SENTENCES: Record<string, string> = {
+  "reach:Mainstream": "You tend to choose the titles everyone is talking about.",
+  "reach:Niche": "You go looking for things most people haven't found yet.",
+  "breadth:Comfort": "You return to the kinds of stories you already know you love.",
+  "breadth:Exploration": "You range widely, and rarely stay in one genre for long.",
+  "tone:Light": "You're drawn to warmer, lighter atmospheres.",
+  "tone:Dark": "You're drawn to darker atmospheres and heavier stories.",
+  "pace:Fast-paced": "You like stories that move and don't linger.",
+  "pace:Slow-burn": "You're drawn to stories that take their time.",
+};
+
+export function interpretation(spectrum: Pick<TasteSpectrum, "key" | "position" | "leftLabel" | "rightLabel">): string {
+  const lean = describeLean(spectrum);
+  if (lean.leansRight === null) {
+    return `You move easily between ${spectrum.leftLabel.toLowerCase()} and ${spectrum.rightLabel.toLowerCase()}.`;
+  }
+  return POLE_SENTENCES[`${spectrum.key}:${lean.label}`] ?? `Your library leans toward ${lean.label.toLowerCase()}.`;
+}
+
+/**
+ * Where "Explore this side of your taste" leads: the mood creator, asked in
+ * words for the pole. It interprets the request itself; nothing is mapped or
+ * scored here.
+ */
+export function exploreHref(spectrum: Pick<TasteSpectrum, "position" | "leftLabel" | "rightLabel">): string | null {
+  const lean = describeLean(spectrum);
+  if (lean.leansRight === null) return null;
+  return `/mood?q=${encodeURIComponent(`Something ${lean.label.toLowerCase()}`)}`;
+}

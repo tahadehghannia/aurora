@@ -27,7 +27,7 @@ export default async function RecommendationsPage() {
           description="Rate or save a few things and Aurora will start picking up your taste."
         />
       ) : (
-        <ContentGrid items={recommendations} />
+        <ContentGrid items={recommendations} from="for-you" />
       )}
     </div>
   );

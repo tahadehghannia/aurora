@@ -105,8 +105,15 @@ test("a brand-new user is told personalization is still forming rather than bein
 test("the Home and Discover entry points lead into the mood creator", async ({ page }) => {
   await signUpAndSkipOnboarding(page, makeTestUser("e2emoode"));
 
+  // Home asks in place; a typed request hands off to the mood creator.
   await page.goto("/home");
-  await expect(page.getByRole("link", { name: /What are you in the mood for/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What are you in the mood for?" })).toBeVisible();
+  await page.getByLabel("Describe what you're in the mood for").fill("Something calm and atmospheric");
+  await page.getByRole("button", { name: "Build a watchlist from this" }).click();
+  // The request arrives intact and starts generating straight away (go=1), so
+  // the input may already have given way to results; assert the hand-off.
+  await page.waitForURL(/\/mood\?q=Something(%20|\+)calm(%20|\+)and(%20|\+)atmospheric&go=1/);
+  await expect(page.getByRole("heading", { name: "Create with AI" })).toBeVisible();
 
   // Discover carries the active filter into the request (§39).
   await page.goto("/discover?mood=Atmospheric");

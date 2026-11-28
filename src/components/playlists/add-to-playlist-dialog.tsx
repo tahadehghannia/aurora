@@ -12,9 +12,12 @@ import { usePlaylistsForSong, useCreatePlaylist, useTogglePlaylistItem } from "@
 
 interface AddToPlaylistDialogProps {
   songId: string;
+  /** Lets a page present the trigger as its primary action; behaviour is unchanged. */
+  triggerClassName?: string;
+  triggerVariant?: "outline" | "default";
 }
 
-export function AddToPlaylistDialog({ songId }: AddToPlaylistDialogProps) {
+export function AddToPlaylistDialog({ songId, triggerClassName, triggerVariant = "outline" }: AddToPlaylistDialogProps) {
   const [open, setOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
@@ -40,8 +43,8 @@ export function AddToPlaylistDialog({ songId }: AddToPlaylistDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" />}>
-        <ListMusic size={16} />
+      <DialogTrigger render={<Button variant={triggerVariant} className={triggerClassName} />}>
+        <ListMusic size={16} aria-hidden />
         Add to playlist
       </DialogTrigger>
       <DialogContent>

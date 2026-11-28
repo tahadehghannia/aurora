@@ -5,9 +5,11 @@ import { cn } from "@/lib/utils";
 interface ContentGridProps {
   items: (ContentCardData & { reason?: string })[];
   className?: string;
+  /** Arrival context passed on to each card's detail link. */
+  from?: string;
 }
 
-export function ContentGrid({ items, className }: ContentGridProps) {
+export function ContentGrid({ items, className, from }: ContentGridProps) {
   return (
     <div
       className={cn(
@@ -16,7 +18,7 @@ export function ContentGrid({ items, className }: ContentGridProps) {
       )}
     >
       {items.map((item) => (
-        <ContentCard key={`${item.kind}-${item.id}`} card={item} className="w-full" />
+        <ContentCard key={`${item.kind}-${item.id}`} card={item} className="w-full" from={from} />
       ))}
     </div>
   );

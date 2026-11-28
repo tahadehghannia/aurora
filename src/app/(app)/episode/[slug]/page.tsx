@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Star } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { requireSession } from "@/lib/auth/session";
 import { getEpisodeBySlug } from "@/lib/content/queries";
 import { getUserContentState } from "@/lib/content/user-state";
-import { DetailActions } from "@/components/detail/detail-actions";
+import { getShowEpisodes, getWatchedEpisodeIds } from "@/lib/detail/detail-data";
+import { episodeCode, episodeNeighbours, formatAirDate, formatRuntime, parseArrival } from "@/lib/detail/detail-model";
+import { ContentHero } from "@/components/detail/content-hero";
+import { ContentActions } from "@/components/detail/content-actions";
+import { DetailSection } from "@/components/detail/detail-section";
+import { ExpandableText } from "@/components/detail/expandable-text";
+import { EpisodeList } from "@/components/detail/episode-list";
+import { Reveal } from "@/components/motion/reveal";
 
 interface EpisodePageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ from?: string }>;
 }
 
 export async function generateMetadata({ params }: EpisodePageProps): Promise<Metadata> {
@@ -18,52 +25,140 @@ export async function generateMetadata({ params }: EpisodePageProps): Promise<Me
   return { title: episode ? `${episode.title} · ${episode.show.title}` : "Episode" };
 }
 
-export default async function EpisodePage({ params }: EpisodePageProps) {
-  const { slug } = await params;
+/**
+ * An episode is a focused page: which episode this is, what happens, whether
+ * you've seen it, and the way to the next one. The series page carries the
+ * discovery; this one keeps you moving through the show.
+ */
+export default async function EpisodePage({ params, searchParams }: EpisodePageProps) {
+  const [{ slug }, { from }] = await Promise.all([params, searchParams]);
   const episode = await getEpisodeBySlug(slug);
   if (!episode) notFound();
 
   const session = await requireSession();
   const userId = session.user.id;
-  const { saved, userScore } = await getUserContentState(userId, "episode", episode.id);
+  const arrival = parseArrival(from);
+
+  const episodes = await getShowEpisodes(episode.showId);
+  const [{ saved, userScore }, watched] = await Promise.all([
+    getUserContentState(userId, "episode", episode.id),
+    getWatchedEpisodeIds(userId, episodes.map((e) => e.id)),
+  ]);
+  const { previous, next } = episodeNeighbours(episodes, episode.id);
 
   return (
-    <div className="flex flex-col gap-8 pb-16">
-      <section className="relative h-[36vh] min-h-56 w-full overflow-hidden sm:h-[42vh]">
-        <Image src={episode.stillUrl ?? episode.show.posterUrl} alt="" fill priority className="object-cover" sizes="100vw" />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent" />
-      </section>
+    <div className="flex flex-col gap-14 pb-24 sm:gap-16">
+      <ContentHero
+        kind="episode"
+        variant="cinematic"
+        backdropUrl={episode.stillUrl ?? episode.show.backdropUrl ?? episode.show.posterUrl}
+        showArtwork={false}
+        eyebrow={
+          arrival?.label ?? (
+            <Link href={`/show/${episode.show.slug}`} className="hover:underline">
+              {episode.show.title}
+            </Link>
+          )
+        }
+        title={episode.title}
+        byline={`Season ${episode.season}, episode ${episode.episodeNumber}`}
+        meta={[formatAirDate(episode.airDate), formatRuntime(episode.runtimeMin)].filter(Boolean) as string[]}
+        rating={{ value: episode.communityRating, count: episode.ratingCount }}
+        actions={
+          <ContentActions
+            kind="episode"
+            contentId={episode.id}
+            title={episode.title}
+            primary={{ type: "mark" }}
+            initialSaved={saved}
+            initialUserScore={userScore}
+            initialMarked={watched.has(episode.id)}
+            topMood={episode.show.moods[0]}
+          />
+        }
+      />
 
-      <div className="flex flex-col gap-4 px-4 sm:px-8">
-        <Link href={`/show/${episode.show.slug}`} className="text-body-sm text-ai hover:underline">
-          {episode.show.title}
+      {episode.overview && (
+        <DetailSection id="overview" title="What happens">
+          <ExpandableText text={episode.overview} />
+        </DetailSection>
+      )}
+
+      {(previous || next) && (
+        <Reveal as="section" aria-label="Episode navigation" className="px-4 sm:px-8">
+          <nav className="grid gap-3 sm:grid-cols-2">
+            {previous ? (
+              <EpisodeNavLink href={`/episode/${previous.slug}`} direction="previous" code={episodeCode(previous)} title={previous.title} />
+            ) : (
+              <span aria-hidden className="hidden sm:block" />
+            )}
+            {next && <EpisodeNavLink href={`/episode/${next.slug}`} direction="next" code={episodeCode(next)} title={next.title} />}
+          </nav>
+        </Reveal>
+      )}
+
+      {episodes.length > 1 && (
+        <DetailSection id="episodes" title={`More from ${episode.show.title}`}>
+          <EpisodeList
+            currentId={episode.id}
+            nextId={next?.id}
+            episodes={episodes.map((e) => ({
+              id: e.id,
+              slug: e.slug,
+              title: e.title,
+              overview: e.overview,
+              season: e.season,
+              episodeNumber: e.episodeNumber,
+              runtimeMin: e.runtimeMin,
+              stillUrl: e.stillUrl,
+              rating: e.communityRating,
+              watched: watched.has(e.id),
+            }))}
+          />
+        </DetailSection>
+      )}
+
+      <Reveal className="px-4 sm:px-8">
+        <Link
+          href={`/show/${episode.show.slug}`}
+          className="group inline-flex items-center gap-1.5 text-body-sm font-medium text-brand hover:text-brand-hover"
+        >
+          About {episode.show.title}
+          <ChevronRight size={15} aria-hidden className="transition-transform duration-300 motion-safe:group-hover:translate-x-0.5" />
         </Link>
-        <h1 className="text-h3 font-bold sm:text-h2">
-          S{episode.season}E{episode.episodeNumber} · {episode.title}
-        </h1>
-        <div className="flex items-center gap-3 text-body-sm text-muted-foreground">
-          {episode.runtimeMin && <span>{episode.runtimeMin} min</span>}
-          {episode.communityRating > 0 && (
-            <span className="flex items-center gap-1">
-              <Star size={14} className="fill-rating text-rating" />
-              {episode.communityRating.toFixed(1)} ({episode.ratingCount.toLocaleString()})
-            </span>
-          )}
-        </div>
-
-        <DetailActions
-          kind="episode"
-          contentId={episode.id}
-          title={episode.title}
-          initialSaved={saved}
-          initialUserScore={userScore}
-        />
-
-        <div className="max-w-2xl space-y-2">
-          <h2 className="text-h6 font-semibold">Overview</h2>
-          <p className="text-body-md text-muted-foreground">{episode.overview}</p>
-        </div>
-      </div>
+      </Reveal>
     </div>
+  );
+}
+
+function EpisodeNavLink({
+  href,
+  direction,
+  code,
+  title,
+}: {
+  href: string;
+  direction: "previous" | "next";
+  code: string;
+  title: string;
+}) {
+  const next = direction === "next";
+  return (
+    <Link
+      href={href}
+      className={
+        "group flex items-center gap-3 rounded-xl border border-border p-4 transition-colors duration-300 hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
+        (next ? "justify-end text-right sm:col-start-2" : "")
+      }
+    >
+      {!next && <ChevronLeft size={18} aria-hidden className="shrink-0 text-muted-foreground transition-transform duration-300 motion-safe:group-hover:-translate-x-0.5" />}
+      <span className="min-w-0">
+        <span className="block text-caption text-muted-foreground">
+          {next ? "Next episode" : "Previous episode"} · {code}
+        </span>
+        <span className="block truncate text-body-sm font-medium text-foreground">{title}</span>
+      </span>
+      {next && <ChevronRight size={18} aria-hidden className="shrink-0 text-muted-foreground transition-transform duration-300 motion-safe:group-hover:translate-x-0.5" />}
+    </Link>
   );
 }

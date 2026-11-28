@@ -84,8 +84,10 @@ export function OnboardingWizard({ genres, moods, favoriteOptions, firstName }: 
         }),
       });
       if (!res.ok) throw new Error("Something went wrong. Please try again.");
+      // No router.refresh() here: /home is dynamic, so the push already renders
+      // it fresh, and a refresh fired alongside re-renders /onboarding and can
+      // race the navigation, leaving the user on a disabled button.
       router.push("/home");
-      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong.");
       setSubmitting(false);

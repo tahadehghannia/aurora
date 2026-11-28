@@ -9,10 +9,12 @@ test.describe("playlists", () => {
   test("creating a playlist from a song page, then editing and deleting it from the library", async ({ page }) => {
     // Find a real song via search rather than hard-coding a live-seeded slug.
     await page.goto("/search");
-    await page.locator("main").getByPlaceholder(/Search movies, shows, artists/).fill("Let Down");
-    const songLink = page.locator('a[href^="/song/"]').first();
-    await expect(songLink).toBeVisible();
-    await songLink.click();
+    await page.getByRole("combobox", { name: "Search Aurora" }).fill("Let Down");
+    // Pick it from the suggestions list, which is open over the results while typing.
+    const suggestion = page.getByRole("option").filter({ hasText: "Let Down" }).first();
+    await expect(suggestion).toBeVisible();
+    await suggestion.click();
+    await page.waitForURL(/\/song\//);
 
     await page.getByRole("button", { name: "Add to playlist" }).click();
     await expect(page.getByText("You don't have any playlists yet")).toBeVisible();

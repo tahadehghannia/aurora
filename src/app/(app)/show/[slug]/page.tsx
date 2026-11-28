@@ -1,148 +1,183 @@
 import type { Metadata } from "next";
-import Image from "next/image";
-import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { Star, Layers, Play } from "lucide-react";
 import { requireSession } from "@/lib/auth/session";
 import { getShowBySlug } from "@/lib/content/queries";
 import { showToCard } from "@/lib/content/mappers";
-import { getSimilarTo, getExploreBeyond } from "@/lib/recommendations";
-import { buildTasteSignal } from "@/lib/recommendations/signals";
 import { getUserContentState } from "@/lib/content/user-state";
-import { GenreBadges } from "@/components/detail/genre-badges";
-import { DetailActions } from "@/components/detail/detail-actions";
+import { getPersonalContext, getWatchedEpisodeIds } from "@/lib/detail/detail-data";
+import { episodeCode, nextEpisode, parseArrival, plural } from "@/lib/detail/detail-model";
+import { ContentHero } from "@/components/detail/content-hero";
+import { ContentActions, type PrimaryAction } from "@/components/detail/content-actions";
 import { WhyRecommendedSection } from "@/components/detail/why-recommended-section";
-import { ContentRow } from "@/components/content/content-row";
-import { CrossMediaSection } from "@/components/content/cross-media-section";
-import { getCrossMediaConnections } from "@/lib/crossmedia/discovery";
+import { DetailSection } from "@/components/detail/detail-section";
+import { ExpandableText } from "@/components/detail/expandable-text";
+import { CastList, FactList, type Fact } from "@/components/detail/facts";
+import { EpisodeList } from "@/components/detail/episode-list";
+import { WhatNext } from "@/components/detail/what-next";
+import { BeyondBlock, CommunityBlock, ConnectionBlock, SimilarBlock, UnexpectedBlock } from "@/components/detail/detail-blocks";
+import { RowSkeleton } from "@/components/home/home-skeletons";
 
 interface ShowPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ from?: string }>;
 }
 
 export async function generateMetadata({ params }: ShowPageProps): Promise<Metadata> {
   const { slug } = await params;
   const show = await getShowBySlug(slug);
-  return { title: show?.title ?? "TV Show" };
+  return { title: show?.title ?? "Series", description: show?.tagline ?? show?.overview.slice(0, 160) };
 }
 
-export default async function ShowPage({ params }: ShowPageProps) {
-  const { slug } = await params;
+const LANGUAGE = new Intl.DisplayNames(["en"], { type: "language" });
+
+const PRIMARY_LABEL = { start: "Start", continue: "Continue", rewatch: "Watch again" } as const;
+
+export default async function ShowPage({ params, searchParams }: ShowPageProps) {
+  const [{ slug }, { from }] = await Promise.all([params, searchParams]);
   const show = await getShowBySlug(slug);
   if (!show) notFound();
 
   const session = await requireSession();
   const userId = session.user.id;
+  const card = showToCard(show);
+  const arrival = parseArrival(from);
+  const genres = show.genres.map((g) => g.name);
 
-  const [{ saved, userScore }, similar, signal, exploreBeyond, crossMedia] = await Promise.all([
+  const [{ saved, userScore }, personal, watched] = await Promise.all([
     getUserContentState(userId, "tv_show", show.id),
-    getSimilarTo("tv_show", show.id, 12),
-    buildTasteSignal(userId),
-    getExploreBeyond("tv_show", show.id, userId, 8),
-    getCrossMediaConnections("tv_show", show.id, userId),
+    getPersonalContext(userId, card),
+    getWatchedEpisodeIds(userId, show.episodes.map((e) => e.id)),
   ]);
 
-  const card = showToCard(show);
-  const seasons = [...new Set(show.episodes.map((e) => e.season))].sort((a, b) => a - b);
+  // "Continue" means the user's real next episode, from their watch history.
+  const next = nextEpisode(show.episodes, watched);
+  const primary: PrimaryAction = next
+    ? { type: "link", href: `/episode/${next.episode.slug}`, label: PRIMARY_LABEL[next.mode], detail: episodeCode(next.episode) }
+    : { type: "save" };
+
+  const episodeCount = show.episodes.length;
+  const watchedCount = show.episodes.filter((e) => watched.has(e.id)).length;
+
+  const facts: Fact[] = [
+    show.creator && { label: "Created by", value: show.creator },
+    show.cast.length > 0 && { label: "Cast", value: <CastList cast={show.cast} /> },
+    { label: "First aired", value: String(show.firstAirYear) },
+    { label: "Seasons", value: String(show.seasonCount) },
+    episodeCount > 0 && { label: "Episodes", value: String(episodeCount) },
+    genres.length > 0 && { label: "Genres", value: genres.join(", ") },
+    show.language && { label: "Language", value: LANGUAGE.of(show.language) ?? show.language },
+  ].filter(Boolean) as Fact[];
 
   return (
-    <div className="flex flex-col gap-10 pb-16">
-      <section className="relative h-[42vh] min-h-72 w-full overflow-hidden sm:h-[48vh]">
-        <Image src={show.backdropUrl ?? show.posterUrl} alt="" fill priority className="object-cover" sizes="100vw" />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent" />
-      </section>
+    <div className="flex flex-col gap-14 pb-24 sm:gap-16">
+      <ContentHero
+        kind="tv_show"
+        variant="cinematic"
+        backdropUrl={show.backdropUrl ?? show.posterUrl}
+        artworkUrl={show.posterUrl}
+        eyebrow={arrival?.label ?? "Series"}
+        title={show.title}
+        byline={show.creator ? `Created by ${show.creator}` : undefined}
+        meta={
+          [
+            String(show.firstAirYear),
+            plural(show.seasonCount, "season"),
+            episodeCount > 0 ? plural(episodeCount, "episode") : null,
+            genres.slice(0, 2).join(", "),
+          ].filter(Boolean) as string[]
+        }
+        rating={{ value: show.communityRating, count: show.ratingCount }}
+        moods={show.moods}
+        actions={
+          <ContentActions
+            kind="tv_show"
+            contentId={show.id}
+            title={show.title}
+            primary={primary}
+            initialSaved={saved}
+            initialUserScore={userScore}
+            topMood={show.moods[0]}
+          />
+        }
+        why={
+          <WhyRecommendedSection
+            card={card}
+            signal={personal.signal}
+            userId={userId}
+            evidence={personal.evidence}
+            traits={personal.traits}
+            recommended={arrival?.recommended}
+          />
+        }
+      />
 
-      <div className="-mt-32 flex flex-col gap-6 px-4 sm:flex-row sm:px-8">
-        <div className="relative mx-auto h-56 w-40 shrink-0 overflow-hidden rounded-lg shadow-lg sm:mx-0 sm:h-72 sm:w-48">
-          <Image src={show.posterUrl} alt="" fill sizes="200px" className="object-cover" />
-        </div>
+      {show.overview && (
+        <DetailSection id="overview" title="Overview" subtitle={show.tagline ?? undefined}>
+          <ExpandableText text={show.overview} />
+        </DetailSection>
+      )}
 
-        <div className="flex flex-1 flex-col gap-4">
-          <div className="space-y-1 text-center sm:text-left">
-            {show.tagline && <p className="text-body-sm italic text-muted-foreground">{show.tagline}</p>}
-            <h1 className="text-h3 font-bold sm:text-h2">{show.title}</h1>
-            <div className="flex flex-wrap items-center justify-center gap-3 text-body-sm text-muted-foreground sm:justify-start">
-              <span>{show.firstAirYear}</span>
-              <span className="flex items-center gap-1">
-                <Layers size={14} />
-                {show.seasonCount} season{show.seasonCount === 1 ? "" : "s"}
-              </span>
-              {show.communityRating > 0 && (
-                <span className="flex items-center gap-1">
-                  <Star size={14} className="fill-rating text-rating" />
-                  {show.communityRating.toFixed(1)} ({show.ratingCount.toLocaleString()})
-                </span>
-              )}
-              {show.creator && <span>Created by {show.creator}</span>}
-            </div>
-          </div>
+      {episodeCount > 0 && (
+        <DetailSection
+          id="episodes"
+          title="Episodes"
+          subtitle={
+            watchedCount > 0
+              ? `You've watched ${watchedCount} of ${episodeCount}.`
+              : `${plural(episodeCount, "episode")} across ${plural(show.seasonCount, "season")}.`
+          }
+        >
+          <EpisodeList
+            nextId={next && next.mode !== "rewatch" ? next.episode.id : null}
+            episodes={show.episodes.map((e) => ({
+              id: e.id,
+              slug: e.slug,
+              title: e.title,
+              overview: e.overview,
+              season: e.season,
+              episodeNumber: e.episodeNumber,
+              runtimeMin: e.runtimeMin,
+              stillUrl: e.stillUrl,
+              rating: e.communityRating,
+              watched: watched.has(e.id),
+            }))}
+          />
+        </DetailSection>
+      )}
 
-          <div className="flex justify-center sm:justify-start">
-            <GenreBadges genres={show.genres.map((g) => g.name)} />
-          </div>
+      <Suspense fallback={null}>
+        <ConnectionBlock userId={userId} match={personal.match} target={{ id: show.id, kind: "tv_show", genres, creator: show.creator }} />
+      </Suspense>
 
-          <DetailActions kind="tv_show" contentId={show.id} title={show.title} initialSaved={saved} initialUserScore={userScore} />
-        </div>
-      </div>
+      <DetailSection id="details" title="Details">
+        <FactList facts={facts} />
+      </DetailSection>
 
-      <div className="flex flex-col gap-6 px-4 sm:px-8">
-        <div className="max-w-2xl space-y-2">
-          <h2 className="text-h6 font-semibold">Overview</h2>
-          <p className="text-body-md text-muted-foreground">{show.overview}</p>
-          <WhyRecommendedSection card={card} signal={signal} userId={userId} />
-        </div>
+      <Suspense fallback={<RowSkeleton />}>
+        <SimilarBlock kind="tv_show" id={show.id} />
+      </Suspense>
 
-        {show.cast.length > 0 && (
-          <div className="max-w-2xl space-y-2">
-            <h2 className="text-h6 font-semibold">Cast</h2>
-            <p className="text-body-sm text-muted-foreground">{show.cast.join(", ")}</p>
-          </div>
-        )}
+      <Suspense fallback={null}>
+        <BeyondBlock kind="tv_show" id={show.id} userId={userId} />
+      </Suspense>
 
-        {seasons.map((season) => (
-          <div key={season} className="space-y-3">
-            <h2 className="text-h6 font-semibold">Season {season}</h2>
-            <div className="flex flex-col divide-y divide-border rounded-xl border border-border">
-              {show.episodes
-                .filter((e) => e.season === season)
-                .map((episode) => (
-                  <Link
-                    key={episode.id}
-                    href={`/episode/${episode.slug}`}
-                    className="flex items-center gap-4 p-3 transition-colors hover:bg-muted/50"
-                  >
-                    <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md bg-muted">
-                      {episode.stillUrl && <Image src={episode.stillUrl} alt="" fill sizes="96px" className="object-cover" />}
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition-opacity hover:opacity-100">
-                        <Play size={18} className="fill-white text-white" />
-                      </div>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-body-sm font-medium">
-                        {episode.episodeNumber}. {episode.title}
-                      </p>
-                      <p className="line-clamp-1 text-caption text-muted-foreground">{episode.overview}</p>
-                    </div>
-                    {episode.communityRating > 0 && (
-                      <span className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
-                        <Star size={12} className="fill-rating text-rating" />
-                        {episode.communityRating.toFixed(1)}
-                      </span>
-                    )}
-                  </Link>
-                ))}
-            </div>
-          </div>
-        ))}
-      </div>
+      <Suspense fallback={null}>
+        <CommunityBlock
+          userId={userId}
+          kind="tv_show"
+          id={show.id}
+          community={{ value: show.communityRating, count: show.ratingCount }}
+          userScore={userScore}
+          noun="series"
+        />
+      </Suspense>
 
-      <div className="flex flex-col gap-10 sm:px-8">
-        <ContentRow title="More like this" items={similar} />
-        {exploreBeyond.length > 0 && (
-          <ContentRow title="Explore beyond this" subtitle="Same mood, a different genre" items={exploreBeyond} variant="compact" />
-        )}
-        <CrossMediaSection result={crossMedia} />
-      </div>
+      <Suspense fallback={null}>
+        <UnexpectedBlock kind="tv_show" id={show.id} userId={userId} />
+      </Suspense>
+
+      <WhatNext title={show.title} mood={show.moods[0]} genre={genres[0]} medium="watchlist" />
     </div>
   );
 }

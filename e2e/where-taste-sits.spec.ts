@@ -12,8 +12,10 @@ import { makeTestUser, signUpAndSkipOnboarding, hideDevOverlay } from "./helpers
 test.setTimeout(150_000);
 
 async function buildTaste(page: Page) {
-  const res = await page.request.get("/api/search?q=the");
-  const cards = ((await res.json()).data?.movies ?? []) as { id: string }[];
+  // Movies only, one page: the search API groups results by type.
+  const res = await page.request.get("/api/search?q=the&type=movie&limit=24");
+  const groups = ((await res.json()).data?.groups ?? []) as { kind: string; hits: { card: { id: string } }[] }[];
+  const cards = groups.find((g) => g.kind === "movie")?.hits.map((h) => h.card) ?? [];
   for (const card of cards.slice(0, 12)) {
     await page.request.post("/api/ratings", { data: { kind: "movie", contentId: card.id, score: 5 } });
   }
@@ -123,4 +125,32 @@ test("with reduced motion every axis still reads correctly", async ({ browser })
   await expect(section.getByRole("button").first()).toBeVisible();
 
   await context.close();
+});
+
+test("switching dimension moves the same landscape to a new reading", async ({ page }) => {
+  await signUpAndSkipOnboarding(page, makeTestUser("e2ewtsf"));
+  await buildTaste(page);
+
+  await page.goto("/profile");
+  await hideDevOverlay(page);
+
+  const section = tasteSection(page);
+  await expect(section).toBeVisible({ timeout: 60_000 });
+
+  const tabs = section.getByRole("tab");
+  await expect(tabs).toHaveCount(4);
+  // The strongest tendency leads.
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+
+  const stage = section.getByRole("tabpanel");
+  const before = await stage.getByRole("img").getAttribute("aria-label");
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(stage.getByRole("img")).not.toHaveAttribute("aria-label", before!);
+
+  // Arrow keys move between dimensions, like any tab list.
+  await tabs.nth(1).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.nth(2)).toBeFocused();
 });

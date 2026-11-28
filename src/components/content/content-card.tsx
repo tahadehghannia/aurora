@@ -13,6 +13,8 @@ interface ContentCardProps {
   saved?: boolean;
   onToggleSave?: (e: React.MouseEvent) => void;
   className?: string;
+  /** Where the user found this, carried to the detail page so it can keep the reason. */
+  from?: string;
 }
 
 const ASPECT: Record<NonNullable<ContentCardProps["variant"]>, string> = {
@@ -29,15 +31,15 @@ const WIDTH: Record<NonNullable<ContentCardProps["variant"]>, string> = {
   horizontal: "w-64 sm:w-72",
 };
 
-export function ContentCard({ card, variant = "default", saved, onToggleSave, className }: ContentCardProps) {
-  const href = `/${CONTENT_ROUTE[card.kind]}/${card.slug}`;
+export function ContentCard({ card, variant = "default", saved, onToggleSave, className, from }: ContentCardProps) {
+  const href = `/${CONTENT_ROUTE[card.kind]}/${card.slug}${from ? `?from=${from}` : ""}`;
   const isRounded = card.kind === "artist" || card.kind === "song";
 
   return (
     <Link
       href={href}
       className={cn(
-        "group flex shrink-0 flex-col gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-lg",
+        "group flex shrink-0 flex-col gap-2 rounded-lg transition-transform duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:hover:-translate-y-1 motion-safe:active:scale-[0.98]",
         WIDTH[variant],
         className
       )}
@@ -55,7 +57,7 @@ export function ContentCard({ card, variant = "default", saved, onToggleSave, cl
             alt=""
             fill
             sizes="(min-width: 640px) 240px, 176px"
-            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            className="object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.04]"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-muted-foreground text-xs">

@@ -13,8 +13,10 @@ test.setTimeout(180_000);
 
 /** Rates real catalogue titles through the API so no detail pages are opened. */
 async function buildTaste(page: Page, count = 12) {
-  const res = await page.request.get("/api/search?q=the");
-  const cards = ((await res.json()).data?.movies ?? []) as { id: string }[];
+  // Movies only, one page: the search API groups results by type.
+  const res = await page.request.get("/api/search?q=the&type=movie&limit=24");
+  const groups = ((await res.json()).data?.groups ?? []) as { kind: string; hits: { card: { id: string } }[] }[];
+  const cards = groups.find((g) => g.kind === "movie")?.hits.map((h) => h.card) ?? [];
   for (const card of cards.slice(0, count)) {
     await page.request.post("/api/ratings", { data: { kind: "movie", contentId: card.id, score: 5 } });
   }

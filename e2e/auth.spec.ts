@@ -46,8 +46,7 @@ test.describe("authentication", () => {
     await page.goto("/home");
     await hideDevOverlay(page);
 
-    await page.getByRole("button", { name: /^[A-Z]{1,2}$/ }).click(); // avatar initials trigger
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
 
     await expect(page).toHaveURL("/");
     await page.goto("/library");

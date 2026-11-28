@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  byStrength,
   clusterOffset,
   describeLean,
+  exploreHref,
+  interpretation,
   spokenPosition,
   EDGE_PADDING,
   FRAME_SPREAD,
@@ -93,5 +96,34 @@ describe("spokenPosition", () => {
 
   it("describes a balanced axis honestly", () => {
     expect(spokenPosition(axis(50))).toContain("Balanced between Fast-paced and Slow-burn");
+  });
+});
+
+describe("presentation helpers", () => {
+  const withKey = (key: TasteSpectrum["key"], left: string, right: string, position: number): TasteSpectrum => ({
+    key,
+    leftLabel: left,
+    rightLabel: right,
+    position,
+    sampleSize: 10,
+    evidence: "",
+    exemplars: [],
+  });
+
+  it("orders axes by how far they sit from the centre, without changing them", () => {
+    const axes = [withKey("reach", "Mainstream", "Niche", 55), withKey("pace", "Fast-paced", "Slow-burn", 90), withKey("tone", "Light", "Dark", 20)];
+    expect(byStrength(axes).map((a) => a.key)).toEqual(["pace", "tone", "reach"]);
+    expect(axes.map((a) => a.position)).toEqual([55, 90, 20]);
+  });
+
+  it("describes the pole the position actually leans toward", () => {
+    expect(interpretation(withKey("pace", "Fast-paced", "Slow-burn", 90))).toBe("You're drawn to stories that take their time.");
+    expect(interpretation(withKey("tone", "Light", "Dark", 20))).toBe("You're drawn to warmer, lighter atmospheres.");
+    expect(interpretation(withKey("reach", "Mainstream", "Niche", 52))).toBe("You move easily between mainstream and niche.");
+  });
+
+  it("only offers exploration when there is a side to explore", () => {
+    expect(exploreHref(withKey("pace", "Fast-paced", "Slow-burn", 90))).toBe("/mood?q=Something%20slow-burn");
+    expect(exploreHref(withKey("reach", "Mainstream", "Niche", 50))).toBeNull();
   });
 });

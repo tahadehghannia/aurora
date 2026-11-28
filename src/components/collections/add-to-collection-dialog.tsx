@@ -20,9 +20,11 @@ import type { ContentKind } from "@/types/content";
 interface AddToCollectionDialogProps {
   kind: ContentKind;
   contentId: string;
+  /** Lets a page style the trigger to match its action bar; behaviour is unchanged. */
+  triggerClassName?: string;
 }
 
-export function AddToCollectionDialog({ kind, contentId }: AddToCollectionDialogProps) {
+export function AddToCollectionDialog({ kind, contentId, triggerClassName }: AddToCollectionDialogProps) {
   const [open, setOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
@@ -48,8 +50,8 @@ export function AddToCollectionDialog({ kind, contentId }: AddToCollectionDialog
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" />}>
-        <FolderPlus size={16} />
+      <DialogTrigger render={<Button variant="outline" className={triggerClassName} />}>
+        <FolderPlus size={16} aria-hidden />
         Add to collection
       </DialogTrigger>
       <DialogContent>
@@ -70,7 +72,7 @@ export function AddToCollectionDialog({ kind, contentId }: AddToCollectionDialog
 
           {!isLoading && !isError && collections?.length === 0 && (
             <p className="px-1 py-2 text-body-sm text-muted-foreground">
-              You don&apos;t have any collections yet — create your first one below.
+              You don&apos;t have any collections yet. Create your first one below.
             </p>
           )}
 

@@ -1,117 +1,180 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Star, Clock } from "lucide-react";
 import { requireSession } from "@/lib/auth/session";
 import { getAlbumBySlug } from "@/lib/content/queries";
 import { albumToCard } from "@/lib/content/mappers";
-import { getSimilarTo } from "@/lib/recommendations";
-import { buildTasteSignal } from "@/lib/recommendations/signals";
 import { getUserContentState } from "@/lib/content/user-state";
-import { GenreBadges } from "@/components/detail/genre-badges";
-import { DetailActions } from "@/components/detail/detail-actions";
+import { getOtherAlbums, getPersonalContext } from "@/lib/detail/detail-data";
+import { formatTotalDuration, parseArrival, plural } from "@/lib/detail/detail-model";
+import { settle } from "@/lib/home/data";
+import { ContentHero } from "@/components/detail/content-hero";
+import { ContentActions } from "@/components/detail/content-actions";
 import { WhyRecommendedSection } from "@/components/detail/why-recommended-section";
-import { ContentRow } from "@/components/content/content-row";
-import { CrossMediaSection } from "@/components/content/cross-media-section";
-import { getCrossMediaConnections } from "@/lib/crossmedia/discovery";
+import { DetailSection } from "@/components/detail/detail-section";
+import { FactList, type Fact } from "@/components/detail/facts";
+import { TrackList } from "@/components/detail/track-list";
+import { WhatNext } from "@/components/detail/what-next";
+import { BeyondBlock, CardRow, CommunityBlock, ConnectionBlock, SimilarBlock } from "@/components/detail/detail-blocks";
+import { RowSkeleton } from "@/components/home/home-skeletons";
 
 interface AlbumPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ from?: string }>;
 }
 
 export async function generateMetadata({ params }: AlbumPageProps): Promise<Metadata> {
   const { slug } = await params;
   const album = await getAlbumBySlug(slug);
-  return { title: album?.title ?? "Album" };
+  return { title: album ? `${album.title} · ${album.artist.name}` : "Album" };
 }
 
-function formatDuration(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-export default async function AlbumPage({ params }: AlbumPageProps) {
-  const { slug } = await params;
+/**
+ * An album page leads with the cover and the track list, not a synopsis:
+ * music is judged by what's on it. The artist is one tap away.
+ */
+export default async function AlbumPage({ params, searchParams }: AlbumPageProps) {
+  const [{ slug }, { from }] = await Promise.all([params, searchParams]);
   const album = await getAlbumBySlug(slug);
   if (!album) notFound();
 
   const session = await requireSession();
   const userId = session.user.id;
+  const card = albumToCard(album);
+  const arrival = parseArrival(from);
+  const genres = album.genres.map((g) => g.name);
+  const totalSec = album.songs.reduce((sum, s) => sum + s.durationSec, 0);
+  const length = formatTotalDuration(totalSec);
 
-  const [{ saved, userScore }, similar, signal, crossMedia] = await Promise.all([
+  const [{ saved, userScore }, personal] = await Promise.all([
     getUserContentState(userId, "album", album.id),
-    getSimilarTo("album", album.id, 12),
-    buildTasteSignal(userId),
-    getCrossMediaConnections("album", album.id, userId),
+    getPersonalContext(userId, card),
   ]);
 
-  const card = albumToCard(album);
+  const artistLink = (
+    <Link href={`/artist/${album.artist.slug}`} className="font-medium text-foreground hover:underline">
+      {album.artist.name}
+    </Link>
+  );
+
+  const facts: Fact[] = [
+    { label: "Artist", value: artistLink },
+    { label: "Released", value: String(album.releaseYear) },
+    album.songs.length > 0 && { label: "Tracks", value: String(album.songs.length) },
+    length && { label: "Length", value: length },
+    genres.length > 0 && { label: "Genres", value: genres.join(", ") },
+  ].filter(Boolean) as Fact[];
 
   return (
-    <div className="flex flex-col gap-10 pb-16">
-      <div className="flex flex-col gap-6 px-4 pt-10 sm:flex-row sm:px-8">
-        <div className="relative mx-auto h-48 w-48 shrink-0 overflow-hidden rounded-lg shadow-lg sm:mx-0">
-          <Image src={album.coverUrl} alt="" fill sizes="200px" className="object-cover" />
-        </div>
+    <div className="flex flex-col gap-14 pb-24 sm:gap-16">
+      <ContentHero
+        kind="album"
+        variant="music"
+        artworkUrl={album.coverUrl}
+        eyebrow={arrival?.label ?? "Album"}
+        title={album.title}
+        byline={artistLink}
+        meta={
+          [
+            String(album.releaseYear),
+            album.songs.length > 0 ? plural(album.songs.length, "track") : null,
+            length,
+            genres.slice(0, 2).join(", "),
+          ].filter(Boolean) as string[]
+        }
+        rating={{ value: album.communityRating, count: album.ratingCount }}
+        moods={album.moods}
+        actions={
+          <ContentActions
+            kind="album"
+            contentId={album.id}
+            title={album.title}
+            primary={{ type: "save" }}
+            initialSaved={saved}
+            initialUserScore={userScore}
+            topMood={album.moods[0]}
+          />
+        }
+        why={
+          <WhyRecommendedSection
+            card={card}
+            signal={personal.signal}
+            userId={userId}
+            evidence={personal.evidence}
+            traits={personal.traits}
+            recommended={arrival?.recommended}
+          />
+        }
+      />
 
-        <div className="flex flex-1 flex-col gap-4">
-          <div className="space-y-1 text-center sm:text-left">
-            <Link href={`/artist/${album.artist.slug}`} className="text-body-sm text-ai hover:underline">
-              {album.artist.name}
-            </Link>
-            <h1 className="text-h3 font-bold sm:text-h2">{album.title}</h1>
-            <div className="flex flex-wrap items-center justify-center gap-3 text-body-sm text-muted-foreground sm:justify-start">
-              <span>{album.releaseYear}</span>
-              <span>{album.songs.length} tracks</span>
-              {album.communityRating > 0 && (
-                <span className="flex items-center gap-1">
-                  <Star size={14} className="fill-rating text-rating" />
-                  {album.communityRating.toFixed(1)} ({album.ratingCount.toLocaleString()})
-                </span>
-              )}
-            </div>
+      {album.songs.length > 0 ? (
+        <DetailSection id="tracks" title="Tracks" subtitle={[plural(album.songs.length, "track"), length].filter(Boolean).join(", ")}>
+          <div className="max-w-3xl">
+            <TrackList
+              label={`${album.title} track list`}
+              tracks={album.songs.map((s) => ({ id: s.id, slug: s.slug, title: s.title, durationSec: s.durationSec, rating: s.communityRating }))}
+            />
           </div>
+        </DetailSection>
+      ) : (
+        <DetailSection id="tracks" title="Tracks">
+          <p className="text-body-sm text-muted-foreground">Aurora doesn&apos;t have this album&apos;s track list yet.</p>
+        </DetailSection>
+      )}
 
-          <div className="flex justify-center sm:justify-start">
-            <GenreBadges genres={album.genres.map((g) => g.name)} />
-          </div>
+      <Suspense fallback={null}>
+        <ConnectionBlock
+          userId={userId}
+          match={personal.match}
+          target={{ id: album.id, kind: "album", genres, artistId: album.artistId, artistName: album.artist.name }}
+        />
+      </Suspense>
 
-          <DetailActions kind="album" contentId={album.id} title={album.title} initialSaved={saved} initialUserScore={userScore} />
-          <WhyRecommendedSection card={card} signal={signal} userId={userId} />
-        </div>
-      </div>
+      <DetailSection id="details" title="Details">
+        <FactList facts={facts} />
+      </DetailSection>
 
-      <div className="px-4 sm:px-8">
-        <div className="flex flex-col divide-y divide-border rounded-xl border border-border">
-          {album.songs.map((song, i) => (
-            <Link
-              key={song.id}
-              href={`/song/${song.slug}`}
-              className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-muted/50"
-            >
-              <span className="w-5 shrink-0 text-body-sm text-muted-foreground">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate text-body-sm font-medium">{song.title}</span>
-              {song.communityRating > 0 && (
-                <span className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
-                  <Star size={12} className="fill-rating text-rating" />
-                  {song.communityRating.toFixed(1)}
-                </span>
-              )}
-              <span className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
-                <Clock size={12} />
-                {formatDuration(song.durationSec)}
-              </span>
-            </Link>
-          ))}
-        </div>
-      </div>
+      <Suspense fallback={<RowSkeleton shape="square" />}>
+        <MoreFromArtist artistId={album.artistId} albumId={album.id} artistName={album.artist.name} artistSlug={album.artist.slug} />
+      </Suspense>
 
-      <div className="flex flex-col gap-10 sm:px-8">
-        <ContentRow title="More like this" items={similar} />
-        <CrossMediaSection result={crossMedia} title="Beyond the Album" />
-      </div>
+      <Suspense fallback={<RowSkeleton shape="square" />}>
+        <SimilarBlock kind="album" id={album.id} />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <BeyondBlock kind="album" id={album.id} userId={userId} />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <CommunityBlock
+          userId={userId}
+          kind="album"
+          id={album.id}
+          community={{ value: album.communityRating, count: album.ratingCount }}
+          userScore={userScore}
+          noun="album"
+        />
+      </Suspense>
+
+      <WhatNext title={album.title} mood={album.moods[0]} genre={genres[0]} medium="playlist" />
     </div>
   );
+}
+
+async function MoreFromArtist({
+  artistId,
+  albumId,
+  artistName,
+  artistSlug,
+}: {
+  artistId: string;
+  albumId: string;
+  artistName: string;
+  artistSlug: string;
+}) {
+  const result = await settle("other albums", () => getOtherAlbums(artistId, albumId));
+  if (!result.ok) return null;
+  return <CardRow id="more-by-artist" title={`More from ${artistName}`} items={result.value} href={`/artist/${artistSlug}`} />;
 }

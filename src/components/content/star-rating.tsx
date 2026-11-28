@@ -50,7 +50,10 @@ export function StarRating({ value, onChange, size = "md", readOnly = false, cla
             onClick={(e) => {
               if (readOnly || !onChange) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              const isHalf = e.clientX - rect.left < rect.width / 2;
+              // Only the left 40% means a half star. Pointer coordinates are
+              // whole pixels, so with a strict 50% split a click at the visual
+              // centre of a star at a fractional position could register as a half.
+              const isHalf = e.clientX - rect.left < rect.width * 0.4;
               onChange(isHalf ? star - 0.5 : star);
             }}
           >
